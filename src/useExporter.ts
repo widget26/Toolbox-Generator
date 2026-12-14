@@ -39,6 +39,8 @@ export function useExporter(params: BaseplateParams, settleMs = 900) {
   const paramsRef = useRef(params);
   paramsRef.current = params;
   const [status, setStatus] = useState<ExportStatus>({ ready: false, building: false, done: 0, total: 0, error: null });
+  // Exact meshes for the current settings, once built (the viewer shows them too).
+  const [exact, setExact] = useState<ExportMeshes | null>(null);
 
   const getWorker = useCallback(() => {
     if (worker.current) return worker.current;
@@ -62,6 +64,7 @@ export function useExporter(params: BaseplateParams, settleMs = 900) {
         case 'done':
           j.finished = true;
           setStatus((s) => ({ ...s, ready: true, building: false, done: j.total }));
+          setExact({ meshes: j.meshes, clip: j.clip });
           j.waiters.forEach((wt) => wt.resolve({ meshes: j.meshes, clip: j.clip }));
           j.waiters = [];
           break;
@@ -88,6 +91,7 @@ export function useExporter(params: BaseplateParams, settleMs = 900) {
   useEffect(() => {
     if (job.current) job.current = { ...job.current, id: -1, finished: false };
     setStatus((s) => ({ ...s, ready: false }));
+    setExact(null);
     const idle = (cb: () => void) =>
       typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(cb, { timeout: 2000 }) : setTimeout(cb, 200);
     let cancelled = false;
@@ -110,5 +114,5 @@ export function useExporter(params: BaseplateParams, settleMs = 900) {
 
   useEffect(() => () => worker.current?.terminate(), []);
 
-  return { status, getMeshes };
+  return { status, getMeshes, exact };
 }

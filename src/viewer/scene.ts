@@ -9,6 +9,7 @@ import {
   InstancedMesh,
   Line,
   LineBasicMaterial,
+  BufferAttribute,
   BufferGeometry,
   Float32BufferAttribute,
   Matrix4,
@@ -28,13 +29,14 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Layout } from '../lib/layout';
+import type { MeshData } from '../lib/baseplate';
 import type { BaseplateParams } from '../lib/params';
 import { drawerHoles, tileOutline } from '../lib/preview';
 
 const COLORS = {
   background: new Color('#15141a'),
-  tileA: new Color('#2c2b34'),
-  tileB: new Color('#33323c'),
+  tileA: new Color('#3b3a45'),
+  tileB: new Color('#43424e'),
   selected: new Color('#8b7cf6'),
   hole: new Color('#0c0b10'),
   seam: new Color('#4a4856'),
@@ -95,6 +97,9 @@ export class DrawerScene {
     const fill = new DirectionalLight(0xffffff, 0.5);
     fill.position.set(1, 1.5, 0.6);
     this.scene.add(fill);
+    const under = new DirectionalLight(0xffffff, 2.0);
+    under.position.set(-0.3, -0.8, -1);
+    this.scene.add(under);
 
     // Direct, undamped controls: the view stops the moment you stop moving.
     const c = new OrbitControls(this.camera, this.renderer.domElement);
@@ -104,7 +109,6 @@ export class DrawerScene {
     c.panSpeed = 1;
     c.screenSpacePanning = true;
     c.zoomToCursor = true;
-    c.maxPolarAngle = Math.PI / 2.02;
     c.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
     c.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
     c.addEventListener('change', () => this.requestRender());
@@ -119,7 +123,7 @@ export class DrawerScene {
     this.resize();
   }
 
-  update(layout: Layout | null, p: BaseplateParams, selected: string | null) {
+  update(layout: Layout | null, p: BaseplateParams, selected: string | null, exact: Record<string, MeshData> | null = null) {
     this.selected = selected;
     this.clearContent();
     if (!layout?.ok) return this.requestRender();
@@ -147,10 +151,22 @@ export class DrawerScene {
 
     // One extruded outline per tile type, shared by every copy of it.
     const seamMat = this.track(new LineBasicMaterial({ color: COLORS.seam }));
+    // Use the exact print meshes when they're ready (shows the real underside);
+    // until then, a quick extruded outline.
+    const useExact = !!exact && layout.types.every((t) => exact[t.key]);
     for (const t of layout.types) {
       const outline = tileOutline(t.shape, p);
-      const shape = new Shape(outline.map(([x, y]) => new Vector2(x, y)));
-      const geo = this.track(new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 1 }));
+      let geo: BufferGeometry;
+      if (useExact) {
+        const m = exact![t.key];
+        geo = this.track(new BufferGeometry());
+        geo.setAttribute('position', new Float32BufferAttribute(m.positions, 3));
+        geo.setIndex(new BufferAttribute(m.indices, 1));
+        geo.computeVertexNormals();
+      } else {
+        const shape = new Shape(outline.map(([x, y]) => new Vector2(x, y)));
+        geo = this.track(new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 1 }));
+      }
       const outlineGeo = this.track(new BufferGeometry());
       const pts: number[] = [];
       for (const [x, y] of [...outline, outline[0]]) pts.push(x, y, h + 0.05);
@@ -158,7 +174,7 @@ export class DrawerScene {
 
       for (const pl of t.placements) {
         const base = (pl.col + pl.row) % 2 ? COLORS.tileB : COLORS.tileA;
-        const mat = this.track(new MeshLambertMaterial({ color: t.key === selected ? COLORS.selected : base }));
+        const mat = this.track(new MeshLambertMaterial({ color: t.key === selected ? COLORS.selected : base, flatShading: useExact }));
         const holder = new Group();
         holder.position.set(pl.x + t.shape.width / 2, pl.y + t.shape.depth / 2, 0);
         holder.rotation.z = pl.rotated ? Math.PI : 0;
@@ -185,8 +201,8 @@ export class DrawerScene {
       }
     }
 
-    // All holes in one draw call.
-    const holes = drawerHoles(layout, p);
+    // All holes in one draw call (the exact meshes already have real holes).
+    const holes = useExact ? [] : drawerHoles(layout, p);
     if (holes.length) {
       const discGeo = this.track(new CircleGeometry(p.holeDiameter / 2, 14));
       const discMat = this.track(new MeshBasicMaterial({ color: COLORS.hole }));
@@ -215,6 +231,17 @@ export class DrawerScene {
       (t.mesh.material as MeshLambertMaterial).color.copy(on ? COLORS.selected : t.baseColor);
       t.label.classList.toggle('sel', on);
     }
+    this.requestRender();
+  }
+
+  /** Look at the drawer from underneath, to check the plates' bottoms. */
+  bottomView() {
+    const [W, D] = this.drawerKey.split('|').map(Number);
+    if (!W || !D) return;
+    const span = Math.max(W, D * 1.4);
+    this.controls.target.set(W / 2, D / 2, 0);
+    this.camera.position.set(W / 2, D / 2 - span * 0.45, -span * 0.9);
+    this.controls.update();
     this.requestRender();
   }
 

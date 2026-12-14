@@ -4,6 +4,7 @@ import Module, { type ManifoldToplevel } from 'manifold-3d';
 import { computeLayout, type Layout } from '../src/lib/layout';
 import { buildTile, buildClip, type MeshData } from '../src/lib/baseplate';
 import { tileOutline } from '../src/lib/preview';
+import { tileGrams } from '../src/lib/estimate';
 import { DEFAULT_PARAMS, sanitize, tabLength, type BaseplateParams, type ConnectorType } from '../src/lib/params';
 
 let failures = 0;
@@ -63,10 +64,29 @@ async function main() {
     }
   }
 
+  // Filament estimate vs real PrusaSlicer results on a 95 mm test tile
+  // (PETG, 0.2 mm layers, 2 walls, 15% gyroid, 5 top / 3 bottom).
+  const test = { cellsX: 10, cellsY: 10, borderLeft: 0, borderRight: 0, borderFront: 0, borderBack: 0, width: 95, depth: 95,
+    edges: { left: 'plain', right: 'plain', front: 'plain', back: 'plain' } } as const;
+  const sliced: [string, Partial<BaseplateParams>, number][] = [
+    ['solid 8 mm', { shell: 'solid' }, 39.46],
+    ['solid 6 mm', { shell: 'solid', thickness: 6 }, 32.39],
+    ['light', { shell: 'hollow', shellSkin: 1.0, shellWall: 0.84, shellRibEvery: 2 }, 29.53],
+    ['extra light', { shell: 'hollow', shellSkin: 0.8, shellWall: 0.84, shellRibEvery: 3 }, 27.39],
+    ['light 6 mm', { shell: 'hollow', thickness: 6, shellSkin: 1.0, shellWall: 0.84, shellRibEvery: 2 }, 24.12],
+  ];
+  for (const [name, over, grams] of sliced) {
+    const est = tileGrams({ ...test, edges: { ...test.edges } }, sanitize({ ...DEFAULT_PARAMS, connector: 'none', ...over }));
+    const err = (est - grams) / grams;
+    console.log(`estimate ${name}: ${est.toFixed(1)} g vs sliced ${grams} g (${(err * 100).toFixed(1)}%)`);
+    if (Math.abs(err) > 0.06) fail(`filament estimate for ${name} off by ${(err * 100).toFixed(1)}%`);
+  }
+
   // Full geometry: build real drawers and make sure neighbouring tiles
   // interlock without overlapping.
   const geomCases: [string, Partial<BaseplateParams>][] = [
     ['default', {}],
+    ['hollow', { shell: 'hollow', drawerWidth: 600, drawerDepth: 400 }],
     ['balanced', { layoutMode: 'balanced' }],
     ['edges left/front', { edgeSideX: 'left', edgeSideY: 'front', drawerWidth: 600, drawerDepth: 400 }],
   ];
@@ -114,7 +134,7 @@ async function main() {
       }
       if (connector === 'clip' && !(buildClip(wasm, p).volume > 0)) fail('clip has no volume');
       // The quick preview outline must match the exact geometry's footprint.
-      for (const t of layout.types) {
+      for (const t of p.shell === 'solid' ? layout.types : []) {
         const pts = tileOutline(t.shape, p);
         let area = 0;
         for (let i = 0; i < pts.length; i++) {

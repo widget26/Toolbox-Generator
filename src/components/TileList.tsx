@@ -3,6 +3,7 @@ import type { Layout } from '../lib/layout';
 import type { BaseplateParams } from '../lib/params';
 import { build3mf, buildStl, downloadBytes, type ExportPart } from '../lib/export';
 import { formatLength, unitLabel } from '../lib/units';
+import { layoutGrams, tileGrams } from '../lib/estimate';
 import type { ExportMeshes, ExportStatus } from '../useExporter';
 
 interface Props {
@@ -71,6 +72,7 @@ export function TileList({ layout, params, exporter, selected, onSelect }: Props
           <div className="big">
             {layout.tileCount} tiles to print · {layout.types.length} different
             {needClip && ` · ${layout.clipCount} clips`}
+            {` · ≈ ${(layoutGrams(layout, params) / 1000).toFixed(2)} kg PETG`}
           </div>
           <div className="muted small">
             {layout.x.totalCells} × {layout.y.totalCells} holes
@@ -92,6 +94,7 @@ export function TileList({ layout, params, exporter, selected, onSelect }: Props
             <th>Print</th>
             <th>Size ({unitLabel(u)})</th>
             <th>Holes</th>
+            <th title="Estimate per tile: PETG, 2 walls, 15% infill">Filament</th>
             <th />
           </tr>
         </thead>
@@ -106,6 +109,7 @@ export function TileList({ layout, params, exporter, selected, onSelect }: Props
                 {fmt(t.shape.width)} × {fmt(t.shape.depth)}
               </td>
               <td>{t.shape.cellsX * t.shape.cellsY ? `${t.shape.cellsX} × ${t.shape.cellsY}` : 'filler'}</td>
+              <td>≈ {Math.round(tileGrams(t.shape, params))} g</td>
               <td>
                 <button
                   className="ghost"
@@ -126,7 +130,7 @@ export function TileList({ layout, params, exporter, selected, onSelect }: Props
                 <span className="tag">clip</span>
               </td>
               <td>×{layout.clipCount}</td>
-              <td colSpan={2} className="muted">
+              <td colSpan={3} className="muted">
                 Push into the pockets under each seam
               </td>
               <td>
@@ -139,7 +143,7 @@ export function TileList({ layout, params, exporter, selected, onSelect }: Props
         </tbody>
       </table>
       <p className="muted small">
-        Tiles with the same letter are identical; some sit turned around in the drawer. The 3MF has one of each, named with how many to print. Sizes don't include tabs.
+        Tiles with the same letter are identical; some sit turned around in the drawer. The 3MF has one of each, named with how many to print. Sizes don't include tabs. Filament is an estimate for PETG with 2 walls and 15% infill.
       </p>
     </div>
   );

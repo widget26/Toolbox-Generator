@@ -1,5 +1,9 @@
 import { useState } from 'react';
+import { layoutGrams } from '../lib/estimate';
+import { computeLayout } from '../lib/layout';
 import {
+  SHELL_PRESETS,
+  shellPreset,
   DEFAULT_PARAMS,
   TOOLGRID_HOLE,
   TOOLGRID_PITCH,
@@ -14,12 +18,22 @@ interface Props {
   onChange: (p: Partial<BaseplateParams>) => void;
 }
 
+const STYLES = [
+  { value: 'solid', label: 'Solid', help: 'Plain slab; your slicer fills it with infill. Strongest screw hold.' },
+  { value: 'light', label: 'Light', help: 'Hollow underside: thin top skin over tubes around each hole, with ribs. About 25% less filament and faster to print.' },
+  { value: 'extra', label: 'Extra light', help: 'Thinner skin and fewer ribs. About 30% less filament. Best for lighter tools.' },
+] as const;
+
 const CONNECTORS: { value: ConnectorType; label: string; help: string }[] = [
   { value: 'none', label: 'None', help: 'Tiles just sit side by side. The drawer walls hold them in place.' },
   { value: 'dovetail', label: 'Dovetail', help: 'Tabs printed on one tile drop into sockets on the next. Locks in both directions.' },
   { value: 'round', label: 'Round', help: 'Jigsaw-style round tabs. A little more forgiving to push together than dovetails.' },
   { value: 'clip', label: 'Clip', help: 'Every tile gets pockets underneath; small separate clips join them. Keeps the most tiles identical.' },
 ];
+
+function formatWeight(g: number) {
+  return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
+}
 
 export function Controls({ params, onChange }: Props) {
   const u = params.units;
@@ -30,6 +44,14 @@ export function Controls({ params, onChange }: Props) {
   const customGrid = params.pitch !== TOOLGRID_PITCH || params.holeDiameter !== TOOLGRID_HOLE;
   const [gridUnlocked, setGridUnlocked] = useState(customGrid);
   const connector = CONNECTORS.find((c) => c.value === params.connector)!;
+  const preset = shellPreset(params);
+  const style = STYLES.find((x) => x.value === preset);
+  // Filament estimate for each style, so the choice shows what it saves.
+  const grams = (over: Partial<BaseplateParams>) => {
+    const q = { ...params, ...over } as BaseplateParams;
+    return layoutGrams(computeLayout(q), q);
+  };
+  const solidGrams = grams(SHELL_PRESETS.solid);
 
   return (
     <div className="controls">
@@ -105,6 +127,29 @@ export function Controls({ params, onChange }: Props) {
         <p className="muted small help">{connector.help}</p>
       </section>
 
+      <section>
+        <h3>4 · Plate style</h3>
+        <Segmented
+          value={preset === 'custom' ? ('' as 'solid') : preset}
+          onChange={(v) => onChange({ ...SHELL_PRESETS[v] })}
+          options={STYLES.map((x) => {
+            const g = grams(SHELL_PRESETS[x.value]);
+            return {
+              value: x.value,
+              label: (
+                <span className="style-opt">
+                  {x.label}
+                  <span className="style-g">{formatWeight(g)}</span>
+                </span>
+              ),
+            };
+          })}
+        />
+        <p className="muted small help">
+          {style ? style.help : `Custom hollow settings (see Advanced) · ${Math.round((1 - grams({}) / solidGrams) * 100)}% less than solid.`}
+        </p>
+      </section>
+
       <details className="advanced">
         <summary>Advanced settings</summary>
 
@@ -162,6 +207,17 @@ export function Controls({ params, onChange }: Props) {
             <LengthField label="Bed margin" value={params.bedMargin} units={u} onCommit={(v) => onChange({ bedMargin: v })} hint="Room kept free around each tile on the bed for brim and skirt." />
           </div>
         </div>
+
+        {params.shell !== 'solid' && (
+          <div className="adv-group">
+            <h4>Hollow underside</h4>
+            <div className="row2">
+              <LengthField label="Top skin" value={params.shellSkin} units={u} min={0.4} onCommit={(v) => onChange({ shellSkin: v })} hint="Solid layer on top. Use a multiple of your layer height." />
+              <LengthField label="Wall thickness" value={params.shellWall} units={u} min={0.4} onCommit={(v) => onChange({ shellWall: v })} hint="Tubes around holes and ribs. 0.84 mm is two lines with a 0.4 mm nozzle." />
+            </div>
+            <CountField label="Rib on every" value={params.shellRibEvery} suffix="rows" min={1} max={20} onCommit={(v) => onChange({ shellRibEvery: v })} hint="A stiffening rib along every Nth row and column of holes." />
+          </div>
+        )}
 
         {params.connector !== 'none' && (
           <div className="adv-group">

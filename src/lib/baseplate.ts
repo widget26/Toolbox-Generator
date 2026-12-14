@@ -18,6 +18,10 @@ const ARC_SEGMENTS = 32;
 const DOVETAIL = { root: 2.8, tip: 4.2 };
 const ROUND = { neck: 2.2, radius: 2.0 };
 const CLIP = { offset: 2.4, radius: 1.9, bar: 2.0, depth: 3.0 };
+/** Shelled plates: closed frame around each tile's edge. */
+const PERIMETER = 1.6;
+/** Shelled plates: solid material kept around a socket or clip pocket. */
+const BOSS = 1.2;
 
 /**
  * Connector outlines in a "seam frame": the seam is the line x = 0, the tile
@@ -112,8 +116,36 @@ export function buildTile(wasm: ManifoldToplevel, shape: TileShape, p: Baseplate
   const g = p.seamGap / 2;
   const centres = holeCentres(shape, p.pitch);
 
-  const adds: Manifold[] = [keep(Manifold.cube([w - 2 * g, d - 2 * g, h]).translate([g, g, 0]))];
+  const adds: Manifold[] = []; // the plate itself, trimmed to the tile's footprint
+  const tabs: Manifold[] = []; // male tabs, which stick out past it
   const cuts: Manifold[] = [];
+  const inner = [w - 2 * g, d - 2 * g] as const;
+  if (p.shell === 'solid') {
+    adds.push(keep(keep(Manifold.cube([inner[0], inner[1], h])).translate([g, g, 0])));
+  } else {
+    // Lightweight shell: everything is thin walls the slicer prints solid,
+    // so there's no infill and much less plastic.
+    const t = p.shellWall;
+    const pw = Math.min(PERIMETER, inner[0] / 2, inner[1] / 2);
+    const outer = keep(keep(Manifold.cube([inner[0], inner[1], h])).translate([g, g, 0]));
+    const hollow = keep(keep(Manifold.cube([inner[0] - 2 * pw, inner[1] - 2 * pw, h + 2])).translate([g + pw, g + pw, -1]));
+    adds.push(keep(outer.subtract(hollow)));
+    const skin = Math.min(p.shellSkin, h);
+    adds.push(keep(keep(Manifold.cube([inner[0], inner[1], skin])).translate([g, g, h - skin])));
+    const tube = keep(Manifold.cylinder(h, r + t, r + t, HOLE_SEGMENTS));
+    for (const [x, y] of centres) adds.push(keep(tube.translate([x, y, 0])));
+    // Ribs through the hole centres on every Nth row and column stiffen the skin.
+    const every = Math.max(1, p.shellRibEvery);
+    const rib = t;
+    for (let j = 0; j < shape.cellsY; j += every) {
+      const y = shape.borderFront + (j + 0.5) * p.pitch;
+      adds.push(keep(keep(Manifold.cube([inner[0], rib, h])).translate([g, y - rib / 2, 0])));
+    }
+    for (let i = 0; i < shape.cellsX; i += every) {
+      const x = shape.borderLeft + (i + 0.5) * p.pitch;
+      adds.push(keep(keep(Manifold.cube([rib, inner[1], h])).translate([x - rib / 2, g, 0])));
+    }
+  }
 
   // Connector solids, built once in the seam frame and then placed.
   const tab = tabOutline(wasm, p);
@@ -134,14 +166,22 @@ export function buildTile(wasm: ManifoldToplevel, shape: TileShape, p: Baseplate
     { side: 'back', kind: shape.edges.back, along: xs, at: (x) => [x, d] },
   ];
 
+  // In a shelled plate, sockets and pockets need solid material around them.
+  const shelled = p.shell !== 'solid';
+  const socketBoss = shelled && socketOutline ? keep(keep(socketOutline.offset(BOSS, 'Round', 2, ARC_SEGMENTS)).extrude(h)) : null;
+  const pocketBoss = shelled && pocketOutline ? keep(keep(pocketOutline.offset(BOSS, 'Round', 2, ARC_SEGMENTS)).extrude(Math.min(h, clipDepth(p) + 1.2))) : null;
+
   for (const s of sides) {
     if (s.kind === 'plain') continue;
     const solid = s.kind === 'male' ? tabSolid : s.kind === 'female' ? socketSolid : pocketSolid;
     if (!solid) continue;
     const rot = keep(solid.rotate([0, 0, frameRotation(s.side, s.kind)]));
+    const boss = s.kind === 'female' ? socketBoss : s.kind === 'pocket' ? pocketBoss : null;
+    const bossRot = boss ? keep(boss.rotate([0, 0, frameRotation(s.side, s.kind)])) : null;
     for (const t of s.along) {
       const [x, y] = s.at(t);
-      (s.kind === 'male' ? adds : cuts).push(keep(rot.translate([x, y, 0])));
+      (s.kind === 'male' ? tabs : cuts).push(keep(rot.translate([x, y, 0])));
+      if (bossRot) adds.push(keep(bossRot.translate([x, y, 0])));
     }
   }
 
@@ -154,7 +194,12 @@ export function buildTile(wasm: ManifoldToplevel, shape: TileShape, p: Baseplate
     if (chamfer) cuts.push(keep(chamfer.translate([x, y, 0])));
   }
 
-  const body = adds.length > 1 ? keep(Manifold.union(adds)) : adds[0];
+  let body = adds.length > 1 ? keep(Manifold.union(adds)) : adds[0];
+  if (p.shell !== 'solid') {
+    const footprint = keep(keep(Manifold.cube([w - 2 * g, d - 2 * g, h])).translate([g, g, 0]));
+    body = keep(body.intersect(footprint));
+  }
+  if (tabs.length) body = keep(Manifold.union([body, ...tabs]));
   const result = cuts.length ? keep(body.subtract(keep(Manifold.union(cuts)))) : body;
   const out = toMeshData(result);
   for (const m of trash) m.delete();

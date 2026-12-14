@@ -53,7 +53,7 @@ export default function App() {
       <main className="main">
         <div className="viewer">
           <Suspense fallback={<div className="viewer-loading">Loading 3D view…</div>}>
-            <Viewer layout={layout} params={params} selected={selected} onSelect={setSelected} />
+            <Viewer layout={layout} params={params} selected={selected} onSelect={setSelected} exact={exporter.exact} />
           </Suspense>
           <div className="legend">
             <span className="legend-swatch" /> Front of drawer · drag to orbit · right-drag to pan · scroll to zoom · click a tile

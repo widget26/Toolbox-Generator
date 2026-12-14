@@ -3,6 +3,7 @@
 export type Units = 'mm' | 'in';
 export type LayoutMode = 'standard' | 'balanced';
 export type ConnectorType = 'none' | 'dovetail' | 'round' | 'clip';
+export type ShellStyle = 'solid' | 'hollow';
 
 export interface BaseplateParams {
   units: Units;
@@ -17,6 +18,13 @@ export interface BaseplateParams {
   bedDepth: number;
 
   connector: ConnectorType;
+
+  /**
+   * solid: plain slab, the slicer's infill fills it.
+   * hollow: open underside: a thin top skin over tubes around each hole, ribs
+   * and an edge frame, all thin walls the slicer prints without infill.
+   */
+  shell: ShellStyle;
 
   // ---- Advanced ----
 
@@ -44,6 +52,13 @@ export interface BaseplateParams {
   /** Clearance per side between a tab or clip and its socket. */
   connectorFit: number;
 
+  /** Hollow: solid top skin thickness. */
+  shellSkin: number;
+  /** Hollow: wall thickness of hole tubes and ribs. */
+  shellWall: number;
+  /** Hollow: a rib along every Nth row and column of holes. */
+  shellRibEvery: number;
+
   /** Toolgrid hole pitch (centre to centre). Standard is 9.5. */
   pitch: number;
   /** Hole diameter. Standard is 4.0. */
@@ -62,6 +77,7 @@ export const DEFAULT_PARAMS: BaseplateParams = {
   bedWidth: 256,
   bedDepth: 256,
   connector: 'dovetail',
+  shell: 'solid',
 
   layoutMode: 'standard',
   edgeSideX: 'right',
@@ -72,6 +88,9 @@ export const DEFAULT_PARAMS: BaseplateParams = {
   seamGap: 0.2,
   connectorEvery: 6,
   connectorFit: 0.15,
+  shellSkin: 1.0,
+  shellWall: 0.84,
+  shellRibEvery: 2,
   pitch: TOOLGRID_PITCH,
   holeDiameter: TOOLGRID_HOLE,
   holeChamfer: 0.4,
@@ -105,14 +124,41 @@ export function sanitize(p: Partial<BaseplateParams>): BaseplateParams {
   num('seamGap', 0, 2);
   num('connectorEvery', 1, 50);
   num('connectorFit', 0, 1);
+  num('shellSkin', 0.4, 10);
+  num('shellWall', 0.4, 5);
+  num('shellRibEvery', 1, 20);
   num('pitch', 5, 50);
   num('holeDiameter', 1, 20);
   num('holeChamfer', 0, 3);
   if (!['mm', 'in'].includes(out.units)) out.units = 'mm';
   if (!['standard', 'balanced'].includes(out.layoutMode)) out.layoutMode = 'standard';
   if (!['none', 'dovetail', 'round', 'clip'].includes(out.connector)) out.connector = 'dovetail';
+  if (!['solid', 'hollow'].includes(out.shell)) out.shell = 'solid';
+  out.shellRibEvery = Math.round(out.shellRibEvery);
   if (!['right', 'left'].includes(out.edgeSideX)) out.edgeSideX = 'right';
   if (!['back', 'front'].includes(out.edgeSideY)) out.edgeSideY = 'back';
   out.connectorEvery = Math.round(out.connectorEvery);
   return out;
+}
+
+/**
+ * Plate style presets. Measured in PrusaSlicer on a 95 mm test tile (PETG,
+ * 0.2 mm layers, 2 walls, 15% gyroid): solid 39.5 g; light 29.5 g (-25%,
+ * about 23% faster); extra light 27.4 g (-31%, about 27% faster).
+ */
+export const SHELL_PRESETS = {
+  solid: { shell: 'solid' },
+  light: { shell: 'hollow', shellSkin: 1.0, shellWall: 0.84, shellRibEvery: 2 },
+  extra: { shell: 'hollow', shellSkin: 0.8, shellWall: 0.84, shellRibEvery: 3 },
+} as const satisfies Record<string, Partial<BaseplateParams>>;
+
+export type ShellPreset = keyof typeof SHELL_PRESETS | 'custom';
+
+export function shellPreset(p: BaseplateParams): ShellPreset {
+  if (p.shell === 'solid') return 'solid';
+  for (const k of ['light', 'extra'] as const) {
+    const s = SHELL_PRESETS[k];
+    if (p.shellSkin === s.shellSkin && p.shellWall === s.shellWall && p.shellRibEvery === s.shellRibEvery) return k;
+  }
+  return 'custom';
 }
