@@ -2,15 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { Controls } from './components/Controls';
 import { Viewer } from './components/Viewer';
 import { TileList } from './components/TileList';
-import { DEFAULT_PARAMS, type BaseplateParams } from './lib/params';
+import { DEFAULT_PARAMS, sanitize, type BaseplateParams } from './lib/params';
 import { useGenerator } from './useGenerator';
 
-const STORAGE_KEY = 'toolgrid-generator:baseplate:v1';
+const STORAGE_KEY = 'toolgrid-generator:baseplate:v2';
 
 function loadParams(): BaseplateParams {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...DEFAULT_PARAMS, ...JSON.parse(raw) };
+    if (raw) return sanitize(JSON.parse(raw));
   } catch {
     /* storage unavailable */
   }
@@ -30,7 +30,7 @@ export default function App() {
     }
   }, [params]);
 
-  const update = useCallback((p: Partial<BaseplateParams>) => setParams((prev) => ({ ...prev, ...p })), []);
+  const update = useCallback((p: Partial<BaseplateParams>) => setParams((prev) => sanitize({ ...prev, ...p })), []);
 
   return (
     <div className="app">
@@ -48,8 +48,11 @@ export default function App() {
         <div className="viewer">
           <Viewer layout={gen.layout} meshes={gen.meshes} params={params} selected={selected} onSelect={setSelected} />
           {gen.busy && <div className="busy">Building tiles…</div>}
+          <div className="legend">
+            <span className="legend-swatch" /> Front of drawer · drag to orbit, scroll to zoom, click a tile
+          </div>
         </div>
-        <TileList layout={gen.layout} meshes={gen.meshes} busy={gen.busy} error={gen.error} selected={selected} onSelect={setSelected} />
+        <TileList layout={gen.layout} meshes={gen.meshes} clip={gen.clip} params={params} busy={gen.busy} error={gen.error} selected={selected} onSelect={setSelected} />
       </main>
     </div>
   );

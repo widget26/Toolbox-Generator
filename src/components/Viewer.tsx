@@ -68,6 +68,11 @@ export function Viewer({ layout, meshes, params, selected, onSelect }: Props) {
       <lineLoop geometry={drawerOutline}>
         <lineBasicMaterial color="#6b6878" />
       </lineLoop>
+      {/* Front edge of the drawer, highlighted */}
+      <mesh position={[W / 2, -3, 0.5]}>
+        <boxGeometry args={[W, 2, 1]} />
+        <meshBasicMaterial color="#8b7cf6" />
+      </mesh>
 
       {layout?.ok &&
         layout.types.map((t) => {

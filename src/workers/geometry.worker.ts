@@ -2,7 +2,7 @@
 import Module, { type ManifoldToplevel } from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { computeLayout, type Layout } from '../lib/layout';
-import { buildTile, type MeshData } from '../lib/baseplate';
+import { buildClip, buildTile, type MeshData } from '../lib/baseplate';
 import type { BaseplateParams } from '../lib/params';
 
 export interface GenerateRequest {
@@ -13,6 +13,7 @@ export interface GenerateRequest {
 export type GenerateResponse =
   | { id: number; kind: 'layout'; layout: Layout }
   | { id: number; kind: 'tile'; typeKey: string; mesh: MeshData }
+  | { id: number; kind: 'clip'; mesh: MeshData }
   | { id: number; kind: 'done' }
   | { id: number; kind: 'error'; message: string };
 
@@ -42,7 +43,16 @@ self.onmessage = async (e: MessageEvent<GenerateRequest>) => {
     if (!layout.ok) return post({ id, kind: 'done' });
 
     const wasm = await getWasm();
-    const geomKey = [params.pitch, params.holeDiameter, params.holeChamfer, params.thickness].join('|');
+    const geomKey = [
+      params.pitch,
+      params.holeDiameter,
+      params.holeChamfer,
+      params.thickness,
+      params.seamGap,
+      params.connector,
+      params.connectorEvery,
+      params.connectorFit,
+    ].join('|');
     for (const t of layout.types) {
       if (id !== latest) return; // a newer request arrived; stop early
       const key = `${geomKey}#${t.key}`;
@@ -57,6 +67,7 @@ self.onmessage = async (e: MessageEvent<GenerateRequest>) => {
       // Yield so a newer request can be picked up between tiles.
       await new Promise((r) => setTimeout(r, 0));
     }
+    if (params.connector === 'clip' && id === latest) post({ id, kind: 'clip', mesh: buildClip(wasm, params) });
     post({ id, kind: 'done' });
   } catch (err) {
     post({ id, kind: 'error', message: err instanceof Error ? err.message : String(err) });

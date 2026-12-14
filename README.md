@@ -6,12 +6,12 @@ Everything runs in the browser — no server. Geometry is built with [manifold-3
 
 ## Baseplate generator
 
-- Enter the drawer's inside size and your printer's bed size.
-- The 9.5 mm hole grid is centred in the drawer. Seams fall halfway between holes, so spacing stays exact across tiles, and leftover space becomes a solid border on the outer tiles.
-- Identical tiles (including 180° twins) are grouped, so you only slice each shape once.
-- Export one 3MF with every unique tile, or an STL per tile.
+The basics are three choices: drawer inside size (mm or inches, fractions OK), printer, and how tiles connect.
 
-Defaults: 9.5 mm pitch, 4.0 mm holes, 8 mm plate, 256 × 256 mm bed.
+- **Layout:** every tile is the biggest the bed allows. Odd-sized edge pieces go along one side and one end only (right/back by default). An "even split" mode is under Advanced.
+- **Hole grid:** locked to the Toolgrid standard (9.5 mm spacing, 4.0 mm holes). It stays exact across every seam. Unlock it under Advanced.
+- **Connectors:** none, dovetail, round (jigsaw), or clip (pockets underneath plus separate dog-bone clips). Tabs point toward the edge pieces, so every full tile comes out identical.
+- **Export:** one 3MF with each unique tile (named with how many to print, plus clips), or an STL per tile.
 
 ## Running locally
 

@@ -7,6 +7,7 @@ import type { GenerateRequest, GenerateResponse } from './workers/geometry.worke
 export interface GeneratorState {
   layout: Layout | null;
   meshes: Record<string, MeshData>;
+  clip: MeshData | null;
   busy: boolean;
   error: string | null;
 }
@@ -15,7 +16,7 @@ export interface GeneratorState {
 export function useGenerator(params: BaseplateParams, delay = 250): GeneratorState {
   const workerRef = useRef<Worker | null>(null);
   const reqId = useRef(0);
-  const [state, setState] = useState<GeneratorState>({ layout: null, meshes: {}, busy: true, error: null });
+  const [state, setState] = useState<GeneratorState>({ layout: null, meshes: {}, clip: null, busy: true, error: null });
 
   useEffect(() => {
     const worker = new Worker(new URL('./workers/geometry.worker.ts', import.meta.url), { type: 'module' });
@@ -26,9 +27,11 @@ export function useGenerator(params: BaseplateParams, delay = 250): GeneratorSta
       setState((s) => {
         switch (msg.kind) {
           case 'layout':
-            return { layout: msg.layout, meshes: {}, busy: msg.layout.ok, error: msg.layout.ok ? null : msg.layout.error ?? 'Invalid layout' };
+            return { layout: msg.layout, meshes: {}, clip: null, busy: msg.layout.ok, error: msg.layout.ok ? null : msg.layout.error ?? 'Invalid layout' };
           case 'tile':
             return { ...s, meshes: { ...s.meshes, [msg.typeKey]: msg.mesh } };
+          case 'clip':
+            return { ...s, clip: msg.mesh };
           case 'done':
             return { ...s, busy: false };
           case 'error':
