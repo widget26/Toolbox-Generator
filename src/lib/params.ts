@@ -162,3 +162,30 @@ export function shellPreset(p: BaseplateParams): ShellPreset {
   }
   return 'custom';
 }
+
+/**
+ * Settings that only decide where tiles go (their shape is captured by the
+ * tile key), not what a tile's geometry looks like.
+ */
+const LAYOUT_ONLY: (keyof BaseplateParams)[] = [
+  'units',
+  'drawerWidth',
+  'drawerDepth',
+  'bedWidth',
+  'bedDepth',
+  'bedMargin',
+  'wallClearance',
+  'layoutMode',
+  'edgeSideX',
+  'edgeSideY',
+];
+
+/**
+ * Cache key for tile meshes: every setting that can change a tile's geometry.
+ * Built by exclusion so a new setting is included by default.
+ */
+export function geometryKey(p: BaseplateParams): string {
+  const rest: Record<string, unknown> = { ...p };
+  for (const k of LAYOUT_ONLY) delete rest[k];
+  return JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
+}

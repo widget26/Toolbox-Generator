@@ -5,6 +5,7 @@ import { computeLayout, type Layout } from '../src/lib/layout';
 import { buildTile, buildClip, type MeshData } from '../src/lib/baseplate';
 import { tileOutline } from '../src/lib/preview';
 import { tileGrams } from '../src/lib/estimate';
+import { geometryKey } from '../src/lib/params';
 import { DEFAULT_PARAMS, sanitize, tabLength, type BaseplateParams, type ConnectorType } from '../src/lib/params';
 
 let failures = 0;
@@ -62,6 +63,25 @@ async function main() {
       const summary = layout.types.map((t) => `${t.id}x${t.placements.length} ${t.shape.cellsX}x${t.shape.cellsY}`).join(', ');
       console.log(`${label}: ${layout.x.spans.length}x${layout.y.spans.length} tiles, ${layout.types.length} unique [${summary}]${layout.clipCount ? `, ${layout.clipCount} clips` : ''}`);
     }
+  }
+
+  // The mesh cache key must change whenever a setting can change a tile's
+  // geometry (a missing key once made Light/Extra light export as solid).
+  {
+    const base = sanitize({ ...DEFAULT_PARAMS, shell: 'hollow', connector: 'dovetail' });
+    const changed: Partial<BaseplateParams>[] = [
+      { shell: 'solid' }, { shellSkin: 0.6 }, { shellWall: 1.2 }, { shellRibEvery: 3 }, { thickness: 6 },
+      { pitch: 10 }, { holeDiameter: 4.2 }, { holeChamfer: 0 }, { seamGap: 0.4 }, { connector: 'round' },
+      { connectorEvery: 3 }, { connectorFit: 0.3 },
+    ];
+    for (const c of changed) if (geometryKey(base) === geometryKey(sanitize({ ...base, ...c }))) fail(`geometryKey ignores ${Object.keys(c)[0]}`);
+    // Real proof: a hollow tile must be lighter than a solid one.
+    const shape = { cellsX: 6, cellsY: 6, borderLeft: 0, borderRight: 0, borderFront: 0, borderBack: 0, width: 57, depth: 57,
+      edges: { left: 'plain', right: 'plain', front: 'plain', back: 'plain' } } as const;
+    const vs = buildTile(wasm, { ...shape, edges: { ...shape.edges } }, sanitize({ ...base, shell: 'solid' })).volume;
+    const vh = buildTile(wasm, { ...shape, edges: { ...shape.edges } }, base).volume;
+    console.log(`hollow vs solid volume: ${(vh / vs * 100).toFixed(0)}%`);
+    if (!(vh < vs * 0.6)) fail('hollow tile is not hollow');
   }
 
   // Filament estimate vs real PrusaSlicer results on a 95 mm test tile

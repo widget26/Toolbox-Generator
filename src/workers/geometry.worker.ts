@@ -3,7 +3,7 @@ import Module, { type ManifoldToplevel } from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { computeLayout, type Layout } from '../lib/layout';
 import { buildClip, buildTile, type MeshData } from '../lib/baseplate';
-import type { BaseplateParams } from '../lib/params';
+import { geometryKey, type BaseplateParams } from '../lib/params';
 
 export interface GenerateRequest {
   id: number;
@@ -43,16 +43,7 @@ self.onmessage = async (e: MessageEvent<GenerateRequest>) => {
     if (!layout.ok) return post({ id, kind: 'done' });
 
     const wasm = await getWasm();
-    const geomKey = [
-      params.pitch,
-      params.holeDiameter,
-      params.holeChamfer,
-      params.thickness,
-      params.seamGap,
-      params.connector,
-      params.connectorEvery,
-      params.connectorFit,
-    ].join('|');
+    const geomKey = geometryKey(params);
     for (const t of layout.types) {
       if (id !== latest) return; // a newer request arrived; stop early
       const key = `${geomKey}#${t.key}`;
