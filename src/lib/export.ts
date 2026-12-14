@@ -16,8 +16,21 @@ const num = (v: number) => {
 const escapeXml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** A plain 3MF (core spec) that Bambu Studio, Orca and PrusaSlicer all open. */
-export function build3mf(parts: ExportPart[]): Uint8Array {
+export interface SlicerSettings {
+  /** Bambu Studio / OrcaSlicer keys. */
+  bambu: Record<string, string>;
+  /** PrusaSlicer keys. */
+  prusa: Record<string, string>;
+}
+
+/**
+ * A 3MF that Bambu Studio, OrcaSlicer and PrusaSlicer all open. With
+ * `settings`, each object also carries per-object print settings
+ * (Metadata/model_settings.config for Bambu/Orca, Slic3r_PE_model.config for
+ * PrusaSlicer). They override whatever process profile is selected, and still
+ * show up as editable object settings in the slicer.
+ */
+export function build3mf(parts: ExportPart[], settings?: SlicerSettings): Uint8Array {
   const objects: string[] = [];
   const items: string[] = [];
   parts.forEach((part, i) => {
@@ -56,14 +69,32 @@ export function build3mf(parts: ExportPart[]): Uint8Array {
     `<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>` +
     `</Relationships>`;
 
-  return zipSync(
-    {
-      '[Content_Types].xml': strToU8(contentTypes),
-      '_rels/.rels': strToU8(rels),
-      '3D/3dmodel.model': strToU8(model),
-    },
-    { level: 6 },
-  );
+  const files: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(contentTypes),
+    '_rels/.rels': strToU8(rels),
+    '3D/3dmodel.model': strToU8(model),
+  };
+
+  if (settings) {
+    const meta = (key: string, value: string, type?: string) =>
+      `<metadata${type ? ` type="${type}"` : ''} key="${escapeXml(key)}" value="${escapeXml(value)}"/>`;
+    const bambu = parts.map((part, i) =>
+      [`<object id="${i + 1}">`, meta('name', part.name), ...Object.entries(settings.bambu).map(([k, v]) => meta(k, v)), `</object>`].join(''),
+    );
+    files['Metadata/model_settings.config'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?>\n<config>${bambu.join('')}</config>`);
+    const prusa = parts.map((part, i) =>
+      [
+        `<object id="${i + 1}" instances_count="1">`,
+        meta('name', part.name, 'object'),
+        ...Object.entries(settings.prusa).map(([k, v]) => meta(k, v, 'object')),
+        `<volume firstid="0" lastid="${part.indices.length / 3 - 1}">${meta('name', part.name, 'volume')}</volume>`,
+        `</object>`,
+      ].join(''),
+    );
+    files['Metadata/Slic3r_PE_model.config'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?>\n<config>${prusa.join('')}</config>`);
+  }
+
+  return zipSync(files, { level: 6 });
 }
 
 /** Binary STL for a single part. */

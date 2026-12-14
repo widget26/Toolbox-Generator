@@ -4,6 +4,7 @@ import type { BaseplateParams } from '../lib/params';
 import { build3mf, buildStl, downloadBytes, type ExportPart } from '../lib/export';
 import { formatLength, unitLabel } from '../lib/units';
 import { layoutGrams, tileGrams } from '../lib/estimate';
+import { printSettings } from '../lib/printSettings';
 import type { ExportMeshes, ExportStatus } from '../useExporter';
 
 interface Props {
@@ -17,12 +18,14 @@ interface Props {
 export function TileList({ layout, params, exporter, selected, onSelect }: Props) {
   const [waiting, setWaiting] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [embed, setEmbed] = useState(true);
   if (!layout.ok) return <div className="panel error">{layout.error}</div>;
 
   const u = params.units;
   const needClip = params.connector === 'clip' && layout.clipCount > 0;
   const fmt = (mm: number) => formatLength(mm, u, u === 'in' ? 2 : 1);
   const { status } = exporter;
+  const settings = printSettings(params);
 
   /** Get exact meshes (usually already built in the background), then save. */
   const run = async (what: string, save: (m: ExportMeshes) => void) => {
@@ -47,7 +50,7 @@ export function TileList({ layout, params, exporter, selected, onSelect }: Props
         x += t.shape.width + 15;
       }
       if (needClip && clip) parts.push({ name: `Clip - print ${layout.clipCount}x`, positions: clip.positions, indices: clip.indices, offset: [x, 0, 0] });
-      downloadBytes(build3mf(parts), 'toolgrid-baseplates.3mf', 'model/3mf');
+      downloadBytes(build3mf(parts, embed ? settings : undefined), 'toolgrid-baseplates.3mf', 'model/3mf');
     });
 
   const exportOne = (key: string, id: string) =>
@@ -142,6 +145,25 @@ export function TileList({ layout, params, exporter, selected, onSelect }: Props
           )}
         </tbody>
       </table>
+      <details className="print-settings">
+        <summary>Recommended print settings</summary>
+        <label className="check embed">
+          <input type="checkbox" checked={embed} onChange={(e) => setEmbed(e.target.checked)} />
+          Build these into the 3MF (Bambu Studio, OrcaSlicer, PrusaSlicer). They show up as per-object settings you can still change.
+        </label>
+        <table className="settings">
+          <tbody>
+            {settings.tips.map((t) => (
+              <tr key={t.label}>
+                <td>{t.label}</td>
+                <td className="val">{t.value}</td>
+                <td className="muted">{t.why}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted small">The STL downloads don't carry settings; set these by hand for those.</p>
+      </details>
       <p className="muted small">
         Tiles with the same letter are identical; some sit turned around in the drawer. The 3MF has one of each, named with how many to print. Sizes don't include tabs. Filament is an estimate for PETG with 2 walls and 15% infill.
       </p>

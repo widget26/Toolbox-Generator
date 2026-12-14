@@ -118,3 +118,12 @@ button.link { background: none; border: 0; color: var(--muted); font-size: 12.5p
 .view-btn:hover { color: var(--text); border-color: var(--accent); }
 .ok { color: #7fd6a4; }
 .error { color: var(--danger); }
+
+.print-settings { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.print-settings summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.print-settings .embed { margin: 10px 0 8px; align-items: flex-start; line-height: 1.4; }
+.print-settings .embed input { margin-top: 3px; }
+.settings { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.settings td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.settings td:first-child { white-space: nowrap; color: var(--muted); width: 1%; }
+.settings td.val { white-space: nowrap; font-weight: 600; width: 1%; padding-right: 14px; }
