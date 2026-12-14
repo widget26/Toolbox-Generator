@@ -3,6 +3,7 @@
 import Module, { type ManifoldToplevel } from 'manifold-3d';
 import { computeLayout, type Layout } from '../src/lib/layout';
 import { buildTile, buildClip, type MeshData } from '../src/lib/baseplate';
+import { tileOutline } from '../src/lib/preview';
 import { DEFAULT_PARAMS, sanitize, tabLength, type BaseplateParams, type ConnectorType } from '../src/lib/params';
 
 let failures = 0;
@@ -112,6 +113,28 @@ async function main() {
         }
       }
       if (connector === 'clip' && !(buildClip(wasm, p).volume > 0)) fail('clip has no volume');
+      // The quick preview outline must match the exact geometry's footprint.
+      for (const t of layout.types) {
+        const pts = tileOutline(t.shape, p);
+        let area = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const [x1, y1] = pts[i];
+          const [x2, y2] = pts[(i + 1) % pts.length];
+          area += x1 * y2 - x2 * y1;
+        }
+        area /= 2;
+        const m = meshes.get(t.key)!;
+        const mesh = new wasm.Mesh({ numProp: 3, vertProperties: m.positions, triVerts: m.indices });
+        mesh.merge();
+        const man = new wasm.Manifold(mesh);
+        const sec = man.slice(p.thickness / 2);
+        const holeArea = t.shape.cellsX * t.shape.cellsY * Math.PI * (p.holeDiameter / 2) ** 2;
+        const exact = sec.area() + holeArea * 0.995; // 24-gon holes are ~0.5% smaller than circles
+        if (area <= 0) fail(`${name}/${connector}: preview outline of ${t.id} is not counter-clockwise`);
+        if (Math.abs(area - exact) > Math.max(2, exact * 0.001)) fail(`${name}/${connector}: preview outline of ${t.id} area ${area.toFixed(1)} vs exact ${exact.toFixed(1)}`);
+        sec.delete();
+        man.delete();
+      }
       const ms = performance.now() - t0;
       const tris = [...meshes.values()].reduce((a, m) => a + m.triangles, 0);
       console.log(`geometry ${name}/${connector}: ${layout.types.length} meshes, ${tris} tris, ${placed.length} tiles, ${overlaps} overlaps, ${ms.toFixed(0)} ms`);

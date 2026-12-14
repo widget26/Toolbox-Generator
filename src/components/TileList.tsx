@@ -1,48 +1,67 @@
+import { useState } from 'react';
 import type { Layout } from '../lib/layout';
-import type { MeshData } from '../lib/baseplate';
 import type { BaseplateParams } from '../lib/params';
 import { build3mf, buildStl, downloadBytes, type ExportPart } from '../lib/export';
 import { formatLength, unitLabel } from '../lib/units';
+import type { ExportMeshes, ExportStatus } from '../useExporter';
 
 interface Props {
-  layout: Layout | null;
-  meshes: Record<string, MeshData>;
-  clip: MeshData | null;
+  layout: Layout;
   params: BaseplateParams;
-  busy: boolean;
-  error: string | null;
+  exporter: { status: ExportStatus; getMeshes: () => Promise<ExportMeshes> };
   selected: string | null;
   onSelect: (key: string | null) => void;
 }
 
-export function TileList({ layout, meshes, clip, params, busy, error, selected, onSelect }: Props) {
-  if (error) return <div className="panel error">{error}</div>;
-  if (!layout?.ok) return <div className="panel muted">Working out the layout…</div>;
+export function TileList({ layout, params, exporter, selected, onSelect }: Props) {
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  if (!layout.ok) return <div className="panel error">{layout.error}</div>;
 
   const u = params.units;
   const needClip = params.connector === 'clip' && layout.clipCount > 0;
-  const ready = layout.types.every((t) => meshes[t.key]) && (!needClip || clip);
   const fmt = (mm: number) => formatLength(mm, u, u === 'in' ? 2 : 1);
+  const { status } = exporter;
 
-  const partFor = (key: string, offset?: [number, number, number]): ExportPart | null => {
-    const t = layout.types.find((x) => x.key === key);
-    const m = meshes[key];
-    if (!t || !m) return null;
-    return { name: `Tile ${t.id} - print ${t.placements.length}x`, positions: m.positions, indices: m.indices, offset };
-  };
-
-  const exportAll = () => {
-    let x = 0;
-    const parts: ExportPart[] = [];
-    for (const t of layout.types) {
-      const p = partFor(t.key, [x, 0, 0]);
-      if (p) parts.push(p);
-      x += t.shape.width + 15;
+  /** Get exact meshes (usually already built in the background), then save. */
+  const run = async (what: string, save: (m: ExportMeshes) => void) => {
+    setWaiting(what);
+    setExportError(null);
+    try {
+      save(await exporter.getMeshes());
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setWaiting(null);
     }
-    if (needClip && clip) parts.push({ name: `Clip - print ${layout.clipCount}x`, positions: clip.positions, indices: clip.indices, offset: [x, 0, 0] });
-    downloadBytes(build3mf(parts), 'toolgrid-baseplates.3mf', 'model/3mf');
   };
 
+  const exportAll = () =>
+    run('all', ({ meshes, clip }) => {
+      let x = 0;
+      const parts: ExportPart[] = [];
+      for (const t of layout.types) {
+        const m = meshes[t.key];
+        if (m) parts.push({ name: `Tile ${t.id} - print ${t.placements.length}x`, positions: m.positions, indices: m.indices, offset: [x, 0, 0] });
+        x += t.shape.width + 15;
+      }
+      if (needClip && clip) parts.push({ name: `Clip - print ${layout.clipCount}x`, positions: clip.positions, indices: clip.indices, offset: [x, 0, 0] });
+      downloadBytes(build3mf(parts), 'toolgrid-baseplates.3mf', 'model/3mf');
+    });
+
+  const exportOne = (key: string, id: string) =>
+    run(key, ({ meshes }) => {
+      const m = meshes[key];
+      if (m) downloadBytes(buildStl({ name: `Tile ${id}`, positions: m.positions, indices: m.indices }), `toolgrid-tile-${id}.stl`, 'model/stl');
+    });
+
+  const exportClip = () =>
+    run('clip', ({ clip }) => {
+      if (clip) downloadBytes(buildStl({ name: 'Clip', positions: clip.positions, indices: clip.indices }), 'toolgrid-clip.stl', 'model/stl');
+    });
+
+  const progress = status.total ? ` ${Math.min(status.done + 1, status.total)}/${status.total}` : '';
+  const mainLabel = waiting === 'all' ? `Preparing…${progress}` : 'Download 3MF';
   const leftover = Math.max(layout.x.leftover, layout.y.leftover);
 
   return (
@@ -56,10 +75,13 @@ export function TileList({ layout, meshes, clip, params, busy, error, selected, 
           <div className="muted small">
             {layout.x.totalCells} × {layout.y.totalCells} holes
             {leftover > 0 && ` · ${fmt(leftover)} ${unitLabel(u)} extra gap at the edge-piece wall`}
+            {' · '}
+            <span className={status.ready ? 'ok' : ''}>{status.ready ? 'print files ready' : status.building ? `preparing print files${progress}` : 'print files build when you stop editing'}</span>
           </div>
+          {(exportError || status.error) && <div className="error small">{exportError || status.error}</div>}
         </div>
-        <button className="primary" disabled={!ready} onClick={exportAll}>
-          {ready ? 'Download 3MF' : busy ? 'Building…' : 'Download 3MF'}
+        <button className="primary" disabled={waiting !== null} onClick={exportAll}>
+          {mainLabel}
         </button>
       </div>
 
@@ -87,14 +109,13 @@ export function TileList({ layout, meshes, clip, params, busy, error, selected, 
               <td>
                 <button
                   className="ghost"
-                  disabled={!meshes[t.key]}
+                  disabled={waiting !== null}
                   onClick={(e) => {
                     e.stopPropagation();
-                    const p = partFor(t.key);
-                    if (p) downloadBytes(buildStl(p), `toolgrid-tile-${t.id}.stl`, 'model/stl');
+                    exportOne(t.key, t.id);
                   }}
                 >
-                  STL
+                  {waiting === t.key ? '…' : 'STL'}
                 </button>
               </td>
             </tr>
@@ -109,12 +130,8 @@ export function TileList({ layout, meshes, clip, params, busy, error, selected, 
                 Push into the pockets under each seam
               </td>
               <td>
-                <button
-                  className="ghost"
-                  disabled={!clip}
-                  onClick={() => clip && downloadBytes(buildStl({ name: 'Clip', positions: clip.positions, indices: clip.indices }), 'toolgrid-clip.stl', 'model/stl')}
-                >
-                  STL
+                <button className="ghost" disabled={waiting !== null} onClick={exportClip}>
+                  {waiting === 'clip' ? '…' : 'STL'}
                 </button>
               </td>
             </tr>

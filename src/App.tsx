@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Controls } from './components/Controls';
-import { Viewer } from './components/Viewer';
 import { TileList } from './components/TileList';
+import { computeLayout } from './lib/layout';
 import { DEFAULT_PARAMS, sanitize, type BaseplateParams } from './lib/params';
-import { useGenerator } from './useGenerator';
+import { useExporter } from './useExporter';
+
+// three.js is the heaviest dependency, so the viewer loads in its own chunk
+// while the controls and tile list render straight away.
+const Viewer = lazy(() => import('./components/Viewer'));
 
 const STORAGE_KEY = 'toolgrid-generator:baseplate:v2';
 
@@ -20,7 +24,9 @@ function loadParams(): BaseplateParams {
 export default function App() {
   const [params, setParams] = useState<BaseplateParams>(loadParams);
   const [selected, setSelected] = useState<string | null>(null);
-  const gen = useGenerator(params);
+  // The layout is plain arithmetic, so it's recomputed instantly on every change.
+  const layout = useMemo(() => computeLayout(params), [params]);
+  const exporter = useExporter(params);
 
   useEffect(() => {
     try {
@@ -46,13 +52,14 @@ export default function App() {
       </aside>
       <main className="main">
         <div className="viewer">
-          <Viewer layout={gen.layout} meshes={gen.meshes} params={params} selected={selected} onSelect={setSelected} />
-          {gen.busy && <div className="busy">Building tiles…</div>}
+          <Suspense fallback={<div className="viewer-loading">Loading 3D view…</div>}>
+            <Viewer layout={layout} params={params} selected={selected} onSelect={setSelected} />
+          </Suspense>
           <div className="legend">
-            <span className="legend-swatch" /> Front of drawer · drag to orbit, scroll to zoom, click a tile
+            <span className="legend-swatch" /> Front of drawer · drag to orbit · right-drag to pan · scroll to zoom · click a tile
           </div>
         </div>
-        <TileList layout={gen.layout} meshes={gen.meshes} clip={gen.clip} params={params} busy={gen.busy} error={gen.error} selected={selected} onSelect={setSelected} />
+        <TileList layout={layout} params={params} exporter={exporter} selected={selected} onSelect={setSelected} />
       </main>
     </div>
   );

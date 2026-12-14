@@ -104,3 +104,13 @@ button.link { background: none; border: 0; color: var(--muted); font-size: 12.5p
 .check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
 .legend { position: absolute; left: 14px; bottom: 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); pointer-events: none; }
 .legend-swatch { width: 18px; height: 3px; border-radius: 2px; background: var(--accent); }
+
+/* Viewer */
+.viewer-host { position: absolute; inset: 0; overflow: hidden; }
+.viewer-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.label-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.label-layer .tile-tag { position: absolute; left: 0; top: 0; will-change: transform; }
+.view-btn { position: absolute; top: 12px; left: 12px; z-index: 2; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.view-btn:hover { color: var(--text); border-color: var(--accent); }
+.ok { color: #7fd6a4; }
+.error { color: var(--danger); }

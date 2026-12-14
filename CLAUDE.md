@@ -2,6 +2,8 @@
 
 - Vite + React + TypeScript, deployed on Vercel from `main`. No backend.
 - Geometry: manifold-3d (WASM) in `src/workers/geometry.worker.ts`. Always `.delete()` intermediate Manifolds.
+- Speed rules: the 3D preview never waits on WASM. `src/lib/preview.ts` makes a 2D outline (tabs/sockets) that `src/viewer/scene.ts` extrudes, with holes as one InstancedMesh. Exact meshes are only for export and are built in the background by `useExporter` after edits settle.
+- The viewer is plain three.js (no react-three-fiber), lazy-loaded, render-on-demand, OrbitControls without damping. Keep it that way: don't add a continuous render loop.
 - Units are millimetres everywhere. Z is up; tiles print top-up with origin at the front-left bottom corner.
 - Toolgrid standard: 9.5 mm pitch, 4.0 mm holes. Official boards are 9.5 mm thick.
 - Keep `src/lib/layout.ts` pure (no WASM, no DOM) so `npm run check` can run it in Node.
